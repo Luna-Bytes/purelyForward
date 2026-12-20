@@ -1,8 +1,10 @@
-package internal
+package core
 
 import (
 	"bytes"
 	"encoding/json/v2"
+	"fmt"
+	"io"
 	"net/http"
 )
 
@@ -14,7 +16,7 @@ type createRoutingRuleReq struct {
 	Catchall        bool     `json:"catchall"`
 }
 
-func createNewRoute(token, domain, prefix, forwardEmail string) error {
+func CreateNewRoute(token, domain, prefix, forwardEmail string) error {
 	body, _ := json.Marshal(createRoutingRuleReq{
 		DomainName:      domain,
 		Prefix:          false,
@@ -35,10 +37,23 @@ func createNewRoute(token, domain, prefix, forwardEmail string) error {
 		return err
 	}
 
-	err = resp.Body.Close()
-	if err != nil {
-		return err
-	}
+	defer func(Body io.ReadCloser) {
+		err := Body.Close()
+		if err != nil {
+			panic(err)
+		}
+	}(resp.Body)
 
+	var out struct {
+		Type    string `json:"type"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.UnmarshalRead(resp.Body, &out); err != nil {
+		return fmt.Errorf("decoding response (status %d): %w", resp.StatusCode, err)
+	}
+	if resp.StatusCode != http.StatusOK || out.Type == "error" {
+		return fmt.Errorf("api error (status %d): %s %s", resp.StatusCode, out.Code, out.Message)
+	}
 	return nil
 }

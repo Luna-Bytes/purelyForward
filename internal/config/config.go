@@ -1,4 +1,4 @@
-package internal
+package config
 
 import (
 	"fmt"
@@ -12,7 +12,7 @@ import (
 type Config struct {
 	APIToken     string
 	Domains      []string
-	forwardEmail string
+	ForwardEmail string
 }
 
 func DefaultPath() (string, error) {
@@ -30,7 +30,7 @@ func Load(path string) (*Config, error) {
 	}
 
 	cfg := &Config{APIToken: env["API_TOKEN"]}
-	cfg.forwardEmail = env["FORWARD_EMAIL"]
+	cfg.ForwardEmail = env["FORWARD_EMAIL"]
 	for d := range strings.SplitSeq(env["DOMAINS"], ",") {
 		if d = strings.TrimSpace(d); d != "" {
 			cfg.Domains = append(cfg.Domains, d)
