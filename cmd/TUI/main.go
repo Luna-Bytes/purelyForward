@@ -14,15 +14,18 @@ import (
 func main() {
 	defaultPath, err := config.DefaultPath()
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
 	cfg, err := config.Load(defaultPath)
-
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	p := tea.NewProgram(initialModel(cfg.Domains, cfg.APIToken, cfg.ForwardEmail))
+	if len(cfg.Domains) == 0 {
+		log.Fatal("no domains configured (set DOMAINS in " + defaultPath + ")")
+	}
+
+	p := tea.NewProgram(initialModel(cfg.Domains, cfg.APIToken, cfg.ForwardEmail, cfg.Suffix))
 	if _, err := p.Run(); err != nil {
 		log.Fatal(err)
 	}
@@ -39,9 +42,9 @@ const (
 
 type createdMsg struct{ err error }
 
-func createCmd(token, domain, prefix, forward string) tea.Cmd {
+func createCmd(token, domain, localPart, forward string) tea.Cmd {
 	return func() tea.Msg {
-		return createdMsg{err: core.CreateNewRoute(token, domain, prefix, forward)}
+		return createdMsg{err: core.CreateNewRoute(token, domain, localPart, forward)}
 	}
 }
 
@@ -53,16 +56,26 @@ type model struct {
 	err          error
 	domains      []string
 	forwardEmail string
-	ApiToken     string
+	apiToken     string
+	suffix       string
 }
 
-func initialModel(domains []string, ApiToken, forwardEmail string) model {
+func initialModel(domains []string, apiToken, forwardEmail, suffix string) model {
 	ti := textinput.New()
 	ti.Placeholder = "Enter prefix"
 	ti.SetVirtualCursor(false)
 	ti.Focus()
-	return model{prefix: ti, step: stepPrefix, domains: domains, ApiToken: ApiToken, forwardEmail: forwardEmail}
+	return model{
+		prefix:       ti,
+		step:         stepPrefix,
+		domains:      domains,
+		apiToken:     apiToken,
+		forwardEmail: forwardEmail,
+		suffix:       suffix,
+	}
 }
+
+func (m model) localPart() string { return m.prefix.Value() + m.suffix }
 
 func (m model) Init() tea.Cmd { return textinput.Blink }
 
@@ -103,7 +116,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter":
 				m.domain = m.domains[m.cursor]
 				m.step = stepCreating
-				return m, createCmd(m.ApiToken, m.domain, m.prefix.Value(), m.forwardEmail)
+				return m, createCmd(m.apiToken, m.domain, m.localPart(), m.forwardEmail)
 			case "esc":
 				m.step = stepPrefix
 			}
@@ -131,19 +144,18 @@ func (m model) View() tea.View {
 	var cursor *tea.Cursor
 
 	switch m.step {
-	case stepCreating:
-		body = "Creating Alias..."
-
 	case stepPrefix:
+		dim := lipgloss.NewStyle().Faint(true)
+		line := m.prefix.View() + dim.Render(m.suffix+"@")
 		body = lipgloss.JoinVertical(lipgloss.Left,
-			m.headerView(), m.prefix.View(), m.footerView())
+			m.headerView(), line, m.footerView())
 		if c := m.prefix.Cursor(); c != nil {
 			c.Y += lipgloss.Height(m.headerView())
 			cursor = c
 		}
 
 	case stepDomain:
-		s := "Choose the domain:\n\n"
+		s := "Alias: " + m.localPart() + "@…\n\nChoose the domain:\n\n"
 		for i, d := range m.domains {
 			mark := "[ ] "
 			if i == m.cursor {
@@ -154,12 +166,15 @@ func (m model) View() tea.View {
 		body = lipgloss.JoinVertical(lipgloss.Left,
 			m.headerView(), s, "(↑/↓ move, enter select, esc back)")
 
+	case stepCreating:
+		body = "Creating alias..."
+
 	case stepDone:
 		if m.err != nil {
 			body = fmt.Sprintf("Failed: %v\n\n(any key to quit)", m.err)
 		} else {
 			body = fmt.Sprintf("Created alias: %s@%s → %s\n\n(any key to quit)",
-				m.prefix.Value(), m.domain, m.forwardEmail)
+				m.localPart(), m.domain, m.forwardEmail)
 		}
 	}
 
